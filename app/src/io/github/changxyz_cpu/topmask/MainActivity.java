@@ -210,6 +210,11 @@ public final class MainActivity extends Activity {
             holeSeek(root, hole, "距最右", hole.x, 1000, new HoleSet() {
                 @Override public void set(Config.Hole h, int v) { h.x = v; }
             });
+        } else if (anchor == 2) {
+            // 中洞：相对屏幕中心的水平偏移，0=居中，负=左移，正=右移
+            holeSeek(root, hole, "中心偏移", hole.x, -100, 100, new HoleSet() {
+                @Override public void set(Config.Hole h, int v) { h.x = v; }
+            });
         }
         holeSeek(root, hole, "距顶部", hole.y, 300, new HoleSet() {
             @Override public void set(Config.Hole h, int v) { h.y = v; }
@@ -225,12 +230,18 @@ public final class MainActivity extends Activity {
     private interface HoleSet { void set(Config.Hole h, int v); }
 
     private void holeSeek(LinearLayout root, final Config.Hole hole, String label, int val, int max, final HoleSet setter) {
+        holeSeek(root, hole, label, val, 0, max, setter);
+    }
+
+    private void holeSeek(LinearLayout root, final Config.Hole hole, String label, int val,
+                          final int min, int max, final HoleSet setter) {
         final TextView[] lbl = new TextView[1];
-        lbl[0] = seek(root, label, val, 0, max, new SeekBar.OnSeekBarChangeListener() {
+        lbl[0] = seek(root, label, val, min, max, new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
                 if (uiBuilding) return;
-                setter.set(hole, v); cfg.save(MainActivity.this);
-                lbl[0].setText(label + ": " + v + " px"); update();
+                int real = v + min;   // SeekBar progress 从 0 起，还原真实值（中心偏移 min=-100）
+                setter.set(hole, real); cfg.save(MainActivity.this);
+                lbl[0].setText(label + ": " + real + " px"); update();
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}

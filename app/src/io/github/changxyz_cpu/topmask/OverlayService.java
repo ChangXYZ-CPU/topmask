@@ -84,6 +84,10 @@ public class OverlayService extends Service {
                             applyConfig();
                         }
                     });
+                } else {
+                    // 关闭状态下旋转也必须清缓存：否则下次开启时 screenWidth()
+                    // 会直接返回关闭前的旧宽度（横屏关→竖屏开就错）。
+                    screenW = 0;
                 }
             }
         }
@@ -110,6 +114,9 @@ public class OverlayService extends Service {
     /** 纯颜色/透明度变化只就地重绘；几何/开关变化才重建窗口。 */
     private void applyConfig() {
         if (!cfg.enabled) { clearViews(); lastEnabled = false; lastGeom = ""; return; }
+        // 每次从「关」转「开」都强制重读屏幕宽度：关闭期间可能已旋转过横竖屏，
+        // 此时缓存的 screenW 已失效（旋转广播在关闭状态下只清了缓存但没窗口可 post）。
+        if (!lastEnabled) screenW = 0;
         String geom = geomKey(cfg);
         if (lastEnabled && geom.equals(lastGeom) && !views.isEmpty()) {
             for (BlockView v : views) v.setAppearance(cfg.color, cfg.alpha);
@@ -269,17 +276,18 @@ public class OverlayService extends Service {
         return cur;
     }
 
-    /** anchor: 0=左(距左) 1=右(距右) 2=中(水平居中，忽略 x)。 */
+    /** anchor: 0=左(距左) 1=右(距右) 2=中(h.x 为相对中心的偏移，0=居中)。 */
     private static int[] holeRect(Config.Hole h, int W, int H, int anchor) {
         int w = Math.max(0, h.w);
         int x1;
         if (anchor == 0) x1 = clamp(h.x, 0, W);
         else if (anchor == 1) { int x2 = clamp(W - h.x, 0, W); x1 = clamp(x2 - w, 0, W); }
-        else x1 = (W - w) / 2;
+        else x1 = (W - w) / 2 + h.x;   // 中洞：在居中基础上叠加偏移(-100..100)
+        x1 = clamp(x1, 0, W);
         int x2 = clamp(x1 + w, 0, W);
         int y1 = clamp(h.y, 0, H);
         int y2 = clamp(h.y + Math.max(0, h.h), 0, H);
-        return new int[]{clamp(x1, 0, W), y1, x2, y2};
+        return new int[]{x1, y1, x2, y2};
     }
 
     /** 从矩形列表里减去一个洞矩形：每块最多切 4 片（上/下/左/右）。 */
