@@ -124,21 +124,21 @@ public final class MainActivity extends Activity {
             @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
                 if (uiBuilding) return;
                 cfg.alpha = v; cfg.save(MainActivity.this);
-                aLbl[0].setText("不透明度: " + v + " （255=纯黑，0=全透）"); update();
+                aLbl[0].setText("不透明度: " + v + " （255=纯色，0=全透）"); update();
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        aLbl[0].setText("不透明度: " + cfg.alpha + " （255=纯黑，0=全透）");
+        aLbl[0].setText("不透明度: " + cfg.alpha + " （255=纯色，0=全透）");
 
         // 上隐高度
         section(root, "上隐高度");
         final TextView[] hLbl = new TextView[1];
-        hLbl[0] = seek(root, "上隐高度", cfg.height, 40, 1200, new SeekBar.OnSeekBarChangeListener() {
+        hLbl[0] = seek(root, "上隐高度", cfg.height, 0, 600, new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
                 if (uiBuilding) return;
-                cfg.height = v + 40; cfg.save(MainActivity.this);
-                hLbl[0].setText("上隐高度: " + (v + 40) + " px"); update();
+                cfg.height = v; cfg.save(MainActivity.this);
+                hLbl[0].setText("上隐高度: " + v + " px"); update();
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
@@ -203,21 +203,21 @@ public final class MainActivity extends Activity {
             }
         });
         if (anchor == 0) {
-            holeSeek(root, hole, "距最左", hole.x, 1400, new HoleSet() {
+            holeSeek(root, hole, "距最左", hole.x, 1000, new HoleSet() {
                 @Override public void set(Config.Hole h, int v) { h.x = v; }
             });
         } else if (anchor == 1) {
-            holeSeek(root, hole, "距最右", hole.x, 1400, new HoleSet() {
+            holeSeek(root, hole, "距最右", hole.x, 1000, new HoleSet() {
                 @Override public void set(Config.Hole h, int v) { h.x = v; }
             });
         }
-        holeSeek(root, hole, "距顶部", hole.y, 1200, new HoleSet() {
+        holeSeek(root, hole, "距顶部", hole.y, 300, new HoleSet() {
             @Override public void set(Config.Hole h, int v) { h.y = v; }
         });
-        holeSeek(root, hole, "宽度", hole.w, 1400, new HoleSet() {
+        holeSeek(root, hole, "宽度", hole.w, 600, new HoleSet() {
             @Override public void set(Config.Hole h, int v) { h.w = v; }
         });
-        holeSeek(root, hole, "高度", hole.h, 1200, new HoleSet() {
+        holeSeek(root, hole, "高度", hole.h, 300, new HoleSet() {
             @Override public void set(Config.Hole h, int v) { h.h = v; }
         });
     }
@@ -294,6 +294,9 @@ public final class MainActivity extends Activity {
     // ---- UI 辅助 ----
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
+    /** 滑块行之间的间距，在原先紧贴的基础上补白，使相邻滑块距离约为原来的 1.5 倍。 */
+    private static final int SEEK_GAP_DP = 10;
+
     private void title(LinearLayout r, String s) {
         TextView t = new TextView(this); t.setText(s); t.setTextSize(19); t.setTextColor(0xFF222222);
         t.setPadding(0, 0, 0, dp(6)); r.addView(t);
@@ -309,8 +312,14 @@ public final class MainActivity extends Activity {
         CheckBox c = new CheckBox(this); c.setText(s); c.setChecked(on); r.addView(c); return c;
     }
     private TextView seek(LinearLayout r, String label, int val, int min, int max, SeekBar.OnSeekBarChangeListener l) {
-        TextView t = new TextView(this); t.setTextColor(0xFF444444); r.addView(t);
+        TextView t = new TextView(this); t.setTextColor(0xFF444444);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(SEEK_GAP_DP); r.addView(t, tlp);
         SeekBar s = new SeekBar(this); s.setMax(max - min); s.setProgress(val - min);
-        s.setOnSeekBarChangeListener(l); r.addView(s); return t;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r.addView(s, slp);
+        s.setOnSeekBarChangeListener(l); return t;
     }
 }
