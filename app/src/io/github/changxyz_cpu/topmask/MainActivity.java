@@ -1,4 +1,4 @@
-package com.local.shangyin;
+package io.github.changxyz_cpu.topmask;
 
 import android.Manifest;
 import android.app.Activity;
@@ -241,14 +241,18 @@ public final class MainActivity extends Activity {
 
     private void pickColor(final Button colorBtn) {
         final EditText in = new EditText(this);
-        in.setText(hex(cfg.color));
+        // 默认带上 # 前缀：Color.parseColor() 要求 '#' 开头的 #RRGGBB，
+        // 裸 RRGGBB 会被当成颜色名解析而抛异常。
+        in.setText("#" + hex(cfg.color));
         new android.app.AlertDialog.Builder(this)
                 .setTitle("挡板颜色 #RRGGBB")
                 .setView(in)
                 .setPositiveButton("确定", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         try {
-                            cfg.color = Color.parseColor(in.getText().toString().trim());
+                            String raw = in.getText().toString().trim();
+                            if (!raw.isEmpty() && raw.charAt(0) != '#') raw = "#" + raw;
+                            cfg.color = Color.parseColor(raw);
                             cfg.save(MainActivity.this);
                             colorBtn.setText("挡板颜色（当前 #" + hex(cfg.color) + "）");
                             update();

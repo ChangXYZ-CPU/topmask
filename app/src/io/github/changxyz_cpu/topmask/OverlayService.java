@@ -1,4 +1,4 @@
-package com.local.shangyin;
+package io.github.changxyz_cpu.topmask;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -24,14 +24,16 @@ import java.util.List;
  * 因此不会触发 Android 12+ 的 0.8 alpha 限制，黑块保持纯黑。
  */
 public class OverlayService extends Service {
-    public static final String ACT_UPDATE = "com.local.shangyin.UPDATE";
-    public static final String ACT_RESUME = "com.local.shangyin.RESUME";
-    public static final String ACT_STOP = "com.local.shangyin.STOP";
-    public static final String ACT_STATE = "com.local.shangyin.STATE"; // 服务侧改开关后通知设置页回同步
-    private static final String CHANNEL = "shangyin_overlay";
+    public static final String ACT_UPDATE = "io.github.changxyz_cpu.topmask.UPDATE";
+    public static final String ACT_RESUME = "io.github.changxyz_cpu.topmask.RESUME";
+    public static final String ACT_STOP = "io.github.changxyz_cpu.topmask.STOP";
+    public static final String ACT_STATE = "io.github.changxyz_cpu.topmask.STATE"; // 服务侧改开关后通知设置页回同步
+    private static final String CHANNEL = "topmask_overlay";
     private static final int OVERLAP = 1; // 相邻块外扩像素，消除拼接缝
 
     private final List<BlockView> views = new ArrayList<>();
+    /** 与 views 一一对应，记录每块窗口当前的矩形，用于增量更新。 */
+    private final List<int[]> viewRects = new ArrayList<>();
     private Config cfg;
     private int screenW = 0;
     private boolean lastEnabled = false;
@@ -124,39 +126,75 @@ public class OverlayService extends Service {
     }
 
     /**
-     * 重建：先 add 全部新窗口，再 remove 旧窗口，全程屏幕有覆盖，不闪。
-     * 每个实心矩形一个窗口；洞区不建窗口 -> 天然穿透点击。
+     * 增量重建：按索引复用已有窗口，仅对矩形真正变化的块调用 updateViewLayout，
+     * 矩形没变的块（例如所有洞上方那条 y=0..洞顶 的横条）完全不碰。
+     *
+     * 旧实现每次几何变化都 add 全部新窗口 + remove 全部旧窗口。addView 返回时
+     * 新 Surface 尚未出图，removeView 却立即把旧 Surface 撤掉，中间露出一帧底层，
+     * 所以调宽/高时会看到顶部横条闪一下。改成原地更新后不再有这个空窗期。
      */
     private void rebuild() {
         List<int[]> rects = solidRects(screenWidth(), cfg.height, cfg);
-        List<BlockView> newViews = new ArrayList<>();
-        List<WindowManager.LayoutParams> newLps = new ArrayList<>();
         int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
 
+        // 去掉无效矩形，得到需要窗口的最终列表
+        List<int[]> target = new ArrayList<>();
         for (int[] r : rects) {
-            int x1 = r[0], y1 = r[1], x2 = r[2], y2 = r[3];
-            int w = x2 - x1, h = y2 - y1;
-            if (w < 1 || h < 1) continue;
-            BlockView v = new BlockView(this, detector);
-            v.setAppearance(cfg.color, cfg.alpha);
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    w + OVERLAP * 2, h + OVERLAP * 2,
-                    type, windowFlags(), PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.TOP | Gravity.START;
-            lp.x = x1 - OVERLAP;
-            lp.y = y1 - OVERLAP;
-            newViews.add(v);
-            newLps.add(lp);
+            if (r[2] - r[0] >= 1 && r[3] - r[1] >= 1) target.add(r);
         }
 
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
-        for (int k = 0; k < newViews.size(); k++) {
-            try { wm.addView(newViews.get(k), newLps.get(k)); } catch (Throwable ignored) { }
+
+        // 1) 能复用的块原地更新；矩形未变则只刷颜色，不动窗口布局
+        int reuse = Math.min(views.size(), target.size());
+        for (int k = 0; k < reuse; k++) {
+            BlockView v = views.get(k);
+            v.setAppearance(cfg.color, cfg.alpha);
+            int[] oldR = viewRects.get(k);
+            int[] newR = target.get(k);
+            if (!sameRect(oldR, newR)) {
+                try { wm.updateViewLayout(v, layoutFor(newR, type)); } catch (Throwable ignored) { }
+                viewRects.set(k, newR.clone());
+            }
         }
-        clearViews();
-        views.addAll(newViews);
+
+        // 2) 块数增加：新建缺出来的窗口
+        for (int k = reuse; k < target.size(); k++) {
+            BlockView v = new BlockView(this, detector);
+            v.setAppearance(cfg.color, cfg.alpha);
+            try {
+                wm.addView(v, layoutFor(target.get(k), type));
+                views.add(v);
+                viewRects.add(target.get(k).clone());
+            } catch (Throwable ignored) { }
+        }
+
+        // 3) 块数减少：从尾部回收多余窗口（尾部窗口 z 序最高，先撤不影响仍在的块）
+        while (views.size() > target.size()) {
+            int last = views.size() - 1;
+            BlockView v = views.remove(last);
+            viewRects.remove(last);
+            try { wm.removeView(v); } catch (Throwable ignored) { }
+        }
+    }
+
+    private static boolean sameRect(int[] a, int[] b) {
+        return a != null && b != null && a.length == b.length
+                && a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && a[3] == b[3];
+    }
+
+    private WindowManager.LayoutParams layoutFor(int[] r, int type) {
+        int x1 = r[0], y1 = r[1], x2 = r[2], y2 = r[3];
+        int w = x2 - x1, h = y2 - y1;
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                w + OVERLAP * 2, h + OVERLAP * 2,
+                type, windowFlags(), PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = x1 - OVERLAP;
+        lp.y = y1 - OVERLAP;
+        return lp;
     }
 
     private void clearViews() {
@@ -165,6 +203,7 @@ public class OverlayService extends Service {
             try { wm.removeView(v); } catch (Throwable ignored) { }
         }
         views.clear();
+        viewRects.clear();
     }
 
     // ---------- 矩形拆分：整块减去三个洞 ----------
