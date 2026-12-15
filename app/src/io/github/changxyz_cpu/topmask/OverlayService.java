@@ -72,6 +72,19 @@ public class OverlayService extends Service {
                 sendBroadcast(new Intent(ACT_STATE).setPackage(getPackageName()));
             } else if (ACT_STOP.equals(a)) {
                 stopSelf();
+            } else if (Intent.ACTION_CONFIGURATION_CHANGED.equals(a)) {
+                // 横竖屏切换：屏幕宽度变化，窗口需按新宽度重排。
+                // 广播到达瞬间 WindowManager 的 display metrics 可能尚未更新完，
+                // post 到下一帧再取宽度，避免拿到旋转前的旧值。
+                if (!views.isEmpty()) {
+                    views.get(0).post(new Runnable() {
+                        @Override public void run() {
+                            screenW = 0;    // 清宽度缓存，强制重新读取
+                            lastGeom = "";  // 强制重建（宽度变了但用户参数没变）
+                            applyConfig();
+                        }
+                    });
+                }
             }
         }
     };
@@ -83,6 +96,7 @@ public class OverlayService extends Service {
         f.addAction(ACT_UPDATE);
         f.addAction(ACT_RESUME);
         f.addAction(ACT_STOP);
+        f.addAction(Intent.ACTION_CONFIGURATION_CHANGED);
         registerReceiver(receiver, f);
         startForegroundNotify();
     }
@@ -106,8 +120,10 @@ public class OverlayService extends Service {
         rebuild();
     }
 
-    private static String geomKey(Config c) {
-        return c.height + "|" + holeKey(c.L) + "|" + holeKey(c.C) + "|" + holeKey(c.R);
+    private String geomKey(Config c) {
+        // 把当前屏幕宽度纳入几何 key：横竖屏切换 / 分屏导致宽度变化时，
+        // 即使参数没动也能识别为几何变化而重建（右洞贴右、中洞居中都依赖宽度）。
+        return screenWidth() + "|" + c.height + "|" + holeKey(c.L) + "|" + holeKey(c.C) + "|" + holeKey(c.R);
     }
     private static String holeKey(Config.Hole h) {
         return h.on + "," + h.x + "," + h.y + "," + h.w + "," + h.h;
