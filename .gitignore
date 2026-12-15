@@ -1,0 +1,8 @@
+# 构建产物
+app/build/
+app/gen/
+*.apk
+!app/上隐-多窗口穿透版.apk
+
+# 原始拉取的源码包（归档保留在本地，不入库）
+source.zip
