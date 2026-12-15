@@ -61,12 +61,15 @@ public class OverlayService extends Service {
                 applyConfig();
             } else if (ACT_RESUME.equals(a)) {
                 cfg = Config.get(OverlayService.this);
-                boolean was = cfg.enabled;
-                if (!cfg.enabled) { cfg.enabled = true; cfg.save(OverlayService.this); }
-                for (BlockView v : views) if (v.isHidden()) v.toggleHidden();
+                // 点通知 = 打开/关闭切换（原来只会置 true，无法关闭）
+                cfg.enabled = !cfg.enabled;
+                cfg.save(OverlayService.this);
+                if (cfg.enabled) {
+                    for (BlockView v : views) if (v.isHidden()) v.toggleHidden();
+                }
                 applyConfig();
-                // 点通知开启了挡板，回同步设置页开关
-                if (!was) sendBroadcast(new Intent(ACT_STATE).setPackage(getPackageName()));
+                // 开关变了就回同步设置页
+                sendBroadcast(new Intent(ACT_STATE).setPackage(getPackageName()));
             } else if (ACT_STOP.equals(a)) {
                 stopSelf();
             }
@@ -126,12 +129,14 @@ public class OverlayService extends Service {
     }
 
     /**
-     * 增量重建：按索引复用已有窗口，仅对矩形真正变化的块调用 updateViewLayout，
-     * 矩形没变的块（例如所有洞上方那条 y=0..洞顶 的横条）完全不碰。
-     *
-     * 旧实现每次几何变化都 add 全部新窗口 + remove 全部旧窗口。addView 返回时
-     * 新 Surface 尚未出图，removeView 却立即把旧 Surface 撤掉，中间露出一帧底层，
-     * 所以调宽/高时会看到顶部横条闪一下。改成原地更新后不再有这个空窗期。
+     * 增量重建。两代实现踩过的坑：
+     *  1) 全量 add+remove：新 Surface 未出图、旧 Surface 已撤 → 露底闪一帧（顶部横条闪）。
+     *  2) 按索引复用 views[k]<->target[k]：solidRects 切出的矩形"顺序"会随洞几何拓扑变化
+     *     而重排（洞宽/高到临界点时某块消失、某块裂成两块）。此时同一个 index 在相邻两帧
+     *     代表的物理块完全不同，updateViewLayout 会把 A 块瞬移到 B 处 → 来回跳、边缘不齐
+     *     （看着像"不同步"）。
+     * 现改为按"几何身份"配对：每个目标矩形优先复用与其重叠面积最大的旧窗口，
+     * 没变的块（如洞上方横条）原位不动；只有真正新增/消失的块才 add/remove。
      */
     private void rebuild() {
         List<int[]> rects = solidRects(screenWidth(), cfg.height, cfg);
@@ -146,38 +151,68 @@ public class OverlayService extends Service {
         }
 
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        int n = target.size(), m = views.size();
 
-        // 1) 能复用的块原地更新；矩形未变则只刷颜色，不动窗口布局
-        int reuse = Math.min(views.size(), target.size());
-        for (int k = 0; k < reuse; k++) {
-            BlockView v = views.get(k);
+        // 1) 几何配对：为每个目标矩形找一个尚未被占用的、重叠面积最大的旧窗口。
+        //    完全相等优先，避免临界抖动时在等面积块之间反复交换身份。
+        int[] match = new int[n];
+        boolean[] taken = new boolean[m];
+        for (int t = 0; t < n; t++) {
+            int best = -1;
+            long bestArea = 0;
+            int[] tr = target.get(t);
+            for (int o = 0; o < m; o++) {
+                if (taken[o]) continue;
+                if (sameRect(viewRects.get(o), tr)) { best = o; bestArea = Long.MAX_VALUE; break; }
+                long ov = overlapArea(viewRects.get(o), tr);
+                if (ov > bestArea) { bestArea = ov; best = o; }
+            }
+            match[t] = best;                 // -1 表示需要新建
+            if (best >= 0) taken[best] = true;
+        }
+
+        // 2) 复用块：几何变了才 updateViewLayout，没变只刷颜色
+        for (int t = 0; t < n; t++) {
+            int o = match[t];
+            if (o < 0) continue;
+            BlockView v = views.get(o);
             v.setAppearance(cfg.color, cfg.alpha);
-            int[] oldR = viewRects.get(k);
-            int[] newR = target.get(k);
-            if (!sameRect(oldR, newR)) {
+            int[] newR = target.get(t);
+            if (!sameRect(viewRects.get(o), newR)) {
                 try { wm.updateViewLayout(v, layoutFor(newR, type)); } catch (Throwable ignored) { }
-                viewRects.set(k, newR.clone());
+                viewRects.set(o, newR.clone());
             }
         }
 
-        // 2) 块数增加：新建缺出来的窗口
-        for (int k = reuse; k < target.size(); k++) {
+        // 3) 新增目标里没配到旧窗口的块
+        for (int t = 0; t < n; t++) {
+            if (match[t] >= 0) continue;
             BlockView v = new BlockView(this, detector);
             v.setAppearance(cfg.color, cfg.alpha);
+            int[] r = target.get(t);
             try {
-                wm.addView(v, layoutFor(target.get(k), type));
+                wm.addView(v, layoutFor(r, type));
                 views.add(v);
-                viewRects.add(target.get(k).clone());
+                viewRects.add(r.clone());
             } catch (Throwable ignored) { }
         }
 
-        // 3) 块数减少：从尾部回收多余窗口（尾部窗口 z 序最高，先撤不影响仍在的块）
-        while (views.size() > target.size()) {
-            int last = views.size() - 1;
-            BlockView v = views.remove(last);
-            viewRects.remove(last);
+        // 4) 回收没有被复用的旧窗口（倒序遍历，remove 不影响剩余索引）
+        for (int o = m - 1; o >= 0; o--) {
+            if (taken[o]) continue;
+            BlockView v = views.get(o);
             try { wm.removeView(v); } catch (Throwable ignored) { }
+            views.remove(o);
+            viewRects.remove(o);
         }
+    }
+
+    /** 两个矩形的相交面积；不相交返回 0。用于按几何身份配对窗口。 */
+    private static long overlapArea(int[] a, int[] b) {
+        int x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]);
+        int x2 = Math.min(a[2], b[2]), y2 = Math.min(a[3], b[3]);
+        if (x2 <= x1 || y2 <= y1) return 0;
+        return (long) (x2 - x1) * (y2 - y1);
     }
 
     private static boolean sameRect(int[] a, int[] b) {

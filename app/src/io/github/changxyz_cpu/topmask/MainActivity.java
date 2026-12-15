@@ -54,8 +54,7 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(sv);
 
-        title(root, "上隐挡板");
-        subtitle(root, "多窗口挡板 · 留空区可穿透点击");
+        title(root, "上隐");
 
         // 权限（只留按钮，去掉会滞后的状态文字）
         button(root, "检查/开启悬浮窗权限").setOnClickListener(new View.OnClickListener() {
@@ -80,7 +79,7 @@ public final class MainActivity extends Activity {
         applyMaster(cfg.enabled);
 
         // 三个预设：短按应用，长按保存当前参数
-        section(root, "预设（短按应用 · 长按保存当前参数）");
+        section(root, "预设（短按应用，长按保存当前参数）");
         LinearLayout presets = new LinearLayout(this);
         presets.setOrientation(LinearLayout.HORIZONTAL);
         root.addView(presets, new LinearLayout.LayoutParams(
@@ -115,8 +114,8 @@ public final class MainActivity extends Activity {
         refreshPresetLabels();
 
         // 颜色 / 透明度
-        section(root, "挡板颜色 / 透明度");
-        final Button colorBtn = button(root, "挡板颜色（当前 #" + hex(cfg.color) + "）");
+        section(root, "上隐颜色 / 透明度");
+        final Button colorBtn = button(root, "上隐颜色（当前 #" + hex(cfg.color) + "）");
         colorBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { pickColor(colorBtn); }
         });
@@ -132,19 +131,19 @@ public final class MainActivity extends Activity {
         });
         aLbl[0].setText("不透明度: " + cfg.alpha + " （255=纯黑，0=全透）");
 
-        // 挡板高度
-        section(root, "挡板高度");
+        // 上隐高度
+        section(root, "上隐高度");
         final TextView[] hLbl = new TextView[1];
-        hLbl[0] = seek(root, "挡板高度", cfg.height, 40, 1200, new SeekBar.OnSeekBarChangeListener() {
+        hLbl[0] = seek(root, "上隐高度", cfg.height, 40, 1200, new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean u) {
                 if (uiBuilding) return;
                 cfg.height = v + 40; cfg.save(MainActivity.this);
-                hLbl[0].setText("挡板高度: " + (v + 40) + " px"); update();
+                hLbl[0].setText("上隐高度: " + (v + 40) + " px"); update();
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        hLbl[0].setText("挡板高度: " + cfg.height + " px");
+        hLbl[0].setText("上隐高度: " + cfg.height + " px");
 
         // 三个独立留空洞
         holeUi(root, "留空 ① 左（贴左）", cfg.L, 0);
@@ -153,8 +152,8 @@ public final class MainActivity extends Activity {
 
         section(root, "说明");
         TextView tip = new TextView(this);
-        tip.setText("• 双击挡板：显隐切换。\n"
-                + "• 三击挡板：关闭挡板。");
+        tip.setText("• 双击上隐：显隐切换\n"
+                + "• 三击上隐：关闭上隐");
         tip.setTextColor(0xFF777777); tip.setTextSize(12);
         root.addView(tip);
 
@@ -181,7 +180,7 @@ public final class MainActivity extends Activity {
     }
 
     private void applyMaster(boolean on) {
-        master.setText(on ? "挡板已开启 · 点此关闭" : "挡板已关闭 · 点此开启");
+        master.setText(on ? "上隐已开启，点此关闭" : "上隐已关闭，点此开启");
         master.setBackgroundColor(on ? 0xFFC62828 : 0xFF607D8B); // 开=红，关=灰蓝
     }
 
@@ -245,7 +244,7 @@ public final class MainActivity extends Activity {
         // 裸 RRGGBB 会被当成颜色名解析而抛异常。
         in.setText("#" + hex(cfg.color));
         new android.app.AlertDialog.Builder(this)
-                .setTitle("挡板颜色 #RRGGBB")
+                .setTitle("上隐颜色 #RRGGBB")
                 .setView(in)
                 .setPositiveButton("确定", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
@@ -254,7 +253,7 @@ public final class MainActivity extends Activity {
                             if (!raw.isEmpty() && raw.charAt(0) != '#') raw = "#" + raw;
                             cfg.color = Color.parseColor(raw);
                             cfg.save(MainActivity.this);
-                            colorBtn.setText("挡板颜色（当前 #" + hex(cfg.color) + "）");
+                            colorBtn.setText("上隐颜色（当前 #" + hex(cfg.color) + "）");
                             update();
                         } catch (Exception e) { toast("颜色格式错误"); }
                     }
@@ -298,10 +297,6 @@ public final class MainActivity extends Activity {
     private void title(LinearLayout r, String s) {
         TextView t = new TextView(this); t.setText(s); t.setTextSize(19); t.setTextColor(0xFF222222);
         t.setPadding(0, 0, 0, dp(6)); r.addView(t);
-    }
-    private void subtitle(LinearLayout r, String s) {
-        TextView t = new TextView(this); t.setText(s); t.setTextSize(12); t.setTextColor(0xFF888888);
-        t.setPadding(0, 0, 0, dp(12)); r.addView(t);
     }
     private void section(LinearLayout r, String s) {
         TextView t = new TextView(this); t.setText("— " + s + " —"); t.setTextSize(13); t.setTextColor(0xFF3F51B5);

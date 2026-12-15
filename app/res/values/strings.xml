@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">上隐</string>
-    <string name="notif_title">上隐挡板</string>
-    <string name="notif_text">点击开启/恢复挡板</string>
+    <string name="notif_title">上隐</string>
+    <string name="notif_text">点击开启/关闭上隐</string>
     <string name="notif_channel">上隐服务</string>
 </resources>
